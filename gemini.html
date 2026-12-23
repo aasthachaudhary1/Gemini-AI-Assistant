@@ -1,9 +1,11 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Ask Gemini AI</title>
+
   <style>
     body {
       font-family: Arial, sans-serif;
@@ -11,6 +13,7 @@
       margin: 40px auto;
       padding: 0 20px;
     }
+
     textarea {
       width: 100%;
       height: 120px;
@@ -19,6 +22,7 @@
       box-sizing: border-box;
       margin-bottom: 15px;
     }
+
     button {
       background-color: #007bff;
       color: white;
@@ -28,25 +32,67 @@
       cursor: pointer;
       border-radius: 4px;
     }
+
     button:hover {
       background-color: #0056b3;
     }
+
+    button:disabled {
+      background-color: #888;
+      cursor: not-allowed;
+    }
+
     #response {
       margin-top: 20px;
       padding: 15px;
       background-color: #f4f4f4;
       border-radius: 4px;
       min-height: 50px;
-      white-space: pre-wrap;
+      line-height: 1.6;
+      overflow-wrap: break-word;
+    }
+
+    #response h1,
+    #response h2,
+    #response h3 {
+      margin-bottom: 8px;
+    }
+
+    #response ul,
+    #response ol {
+      padding-left: 25px;
+    }
+
+    #response p {
+      margin: 10px 0;
+    }
+
+    #response pre {
+      background: #e5e5e5;
+      padding: 12px;
+      border-radius: 5px;
+      overflow-x: auto;
+    }
+
+    #response code {
+      background: #e5e5e5;
+      padding: 2px 4px;
+      border-radius: 3px;
     }
   </style>
 </head>
+
 <body>
 
   <h1>Ask Gemini AI</h1>
-  
-  <textarea id="promptInput" placeholder="Type your question here..."></textarea>
+
+  <textarea
+    id="promptInput"
+    placeholder="Type your question here..."
+  ></textarea>
+
   <br>
+
   <button id="askBtn">Ask AI</button>
 
   <div id="response"></div>
@@ -56,14 +102,123 @@
     const promptInput = document.getElementById("promptInput");
     const responseDiv = document.getElementById("response");
 
+    function escapeHTML(text) {
+      return text.replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+      })[char]);
+    }
+
+    function formatInline(text) {
+      return text
+        .replace(/`([^`]+)`/g, "<code>$1</code>")
+        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+        .replace(/\*(.+?)\*/g, "<em>$1</em>");
+    }
+
+    function renderMarkdown(text) {
+      const lines = escapeHTML(text).split(/\r?\n/);
+      let html = "";
+      let i = 0;
+
+      while (i < lines.length) {
+        const line = lines[i].trim();
+
+        if (!line) {
+          i++;
+          continue;
+        }
+
+        if (line.startsWith("```")) {
+          i++;
+          let code = "";
+
+          while (i < lines.length && !lines[i].startsWith("```")) {
+            code += lines[i] + "\n";
+            i++;
+          }
+
+          html += "<pre><code>" + code + "</code></pre>";
+          i++;
+          continue;
+        }
+
+        if (/^#{1,3}\s/.test(line)) {
+          const level = line.match(/^#+/)[0].length;
+          const content = line.replace(/^#{1,3}\s/, "");
+          html += `<h${level}>${formatInline(content)}</h${level}>`;
+          i++;
+          continue;
+        }
+
+        if (/^[-*_]{3,}$/.test(line)) {
+          html += "<hr>";
+          i++;
+          continue;
+        }
+
+        if (/^[-*]\s/.test(line)) {
+          html += "<ul>";
+
+          while (i < lines.length && /^[-*]\s/.test(lines[i].trim())) {
+            const item = lines[i].trim().replace(/^[-*]\s/, "");
+            html += `<li>${formatInline(item)}</li>`;
+            i++;
+          }
+
+          html += "</ul>";
+          continue;
+        }
+
+        if (/^\d+\.\s/.test(line)) {
+          html += "<ol>";
+
+          while (i < lines.length && /^\d+\.\s/.test(lines[i].trim())) {
+            const item = lines[i].trim().replace(/^\d+\.\s/, "");
+            html += `<li>${formatInline(item)}</li>`;
+            i++;
+          }
+
+          html += "</ol>";
+          continue;
+        }
+
+        let paragraph = [];
+
+        while (
+          i < lines.length &&
+          lines[i].trim() &&
+          !/^#{1,3}\s/.test(lines[i].trim()) &&
+          !/^[-*]\s/.test(lines[i].trim()) &&
+          !/^\d+\.\s/.test(lines[i].trim()) &&
+          !/^[-*_]{3,}$/.test(lines[i].trim()) &&
+          !lines[i].trim().startsWith("```")
+        ) {
+          paragraph.push(lines[i].trim());
+          i++;
+        }
+
+        html += "<p>" +
+          paragraph.map(formatInline).join("<br>") +
+          "</p>";
+      }
+
+      return html;
+    }
+
     askBtn.addEventListener("click", async () => {
       const prompt = promptInput.value.trim();
+
       if (!prompt) {
-        responseDiv.innerText = "Please enter a question.";
+        responseDiv.textContent = "Please enter a question.";
         return;
       }
 
-      responseDiv.innerText = "Thinking...";
+      responseDiv.textContent = "Thinking...";
+      askBtn.disabled = true;
 
       try {
         const res = await fetch("/ask", {
@@ -77,16 +232,22 @@
         const data = await res.json();
 
         if (res.ok) {
-          responseDiv.innerText = data.answer;
+          responseDiv.innerHTML = renderMarkdown(data.answer);
         } else {
-          responseDiv.innerText = "Error: " + (data.error || "Failed to get response");
+          responseDiv.textContent =
+            "Error: " + (data.error || "Failed to get response");
         }
+
       } catch (err) {
-        responseDiv.innerText = "Error: Could not connect to server.";
+        responseDiv.textContent =
+          "Error: Could not connect to server.";
+      } finally {
+        askBtn.disabled = false;
       }
     });
   </script>
 
 </body>
 </html>
+
 
